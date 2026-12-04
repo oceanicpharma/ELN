@@ -1,4 +1,30 @@
-# Oceanic Lab Workflow on Netlify + Supabase
+# Oceanic Lab Workflow on Netlify + Supabase (version 2)
+
+## What changed in version 2
+
+Version 2 is the doctor's new `Code.gs` / `Index.html`: 26 record types (ELN, sample requests, LIMS,
+sample sheets, chemical inventory and procurement, COAs, SOPs, ARD methods, CRD routes and ROS documents
+with literature search, equipment, glassware, spares, columns, team, safety, PPE, projects), roles and
+access levels, an Administration page, and administrator delete/restore.
+
+It runs on the **same Supabase database** as version 1. `supabase/migration_v2.sql` adds:
+
+| Table | Holds |
+|---|---|
+| `records` | every record type except entries/requests/samples, keyed by (collection, id) |
+| `files` | the registry of stored files; the app links to them as `/f/<file id>` |
+| `id_reservations` | short holds on new IDs while a form is open |
+| `lit_cache` | PubChem / Europe PMC search results for 6 hours |
+
+The `lab-files` bucket now accepts any file type (structure files, Word, Excel) up to 20 MB.
+Uploads go straight from the browser to Storage through one-time slots, so large files never pass
+through the Netlify function. `/f/<id>` opens a file for anyone signed in (as the Drive folder was).
+
+First time after deploying: open **Administration → Make me the administrator**, then set up
+**Users and access** if you want roles. Until access control is turned on, everyone signed in can use every module.
+
+---
+
 
 The doctor's Apps Script ELN/LIMS app, moved off Google so it runs as a normal website:
 

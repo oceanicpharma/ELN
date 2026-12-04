@@ -1,6 +1,6 @@
 {
   "name": "oceanic-lab-workflow",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "description": "Oceanic Pharmachem R&D ELN + LIMS workflow on Netlify and Supabase",

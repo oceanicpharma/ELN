@@ -70,3 +70,58 @@ insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_typ
 values ('lab-files', 'lab-files', false, 20971520, array['application/pdf', 'image/png', 'image/jpeg'])
 on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit,
   allowed_mime_types = excluded.allowed_mime_types;
+
+-- ===== Version 2 additions (also in migration_v2.sql) =====
+
+-- Every other record type (inventory, SOPs, equipment, projects, team, settings, ...) shares one table.
+create table if not exists public.records (
+  collection text not null,
+  id text not null,
+  summary text,
+  status text,
+  version integer not null default 1,
+  updated_at timestamptz not null default now(),
+  updated_by text,
+  doc jsonb not null,
+  primary key (collection, id)
+);
+
+-- Registry of stored files: the app refers to files by id, the bytes live in the lab-files bucket.
+create table if not exists public.files (
+  id text primary key,
+  path text not null,
+  name text not null,
+  mime text,
+  size bigint default 0,
+  kind text,
+  owner_id text,
+  created_by text,
+  created_at timestamptz not null default now()
+);
+create index if not exists files_owner_idx on public.files (owner_id);
+
+-- Short holds on new IDs while someone fills in a form (replaces the Apps Script lock).
+create table if not exists public.id_reservations (
+  collection text not null,
+  id text not null,
+  expires_at timestamptz not null,
+  primary key (collection, id)
+);
+
+-- Cache of PubChem / Europe PMC literature searches (6 hours).
+create table if not exists public.lit_cache (
+  cas text primary key,
+  data jsonb not null,
+  at timestamptz not null default now()
+);
+
+-- Only the server function (service role) may touch these tables; the browser has no direct access.
+alter table public.records enable row level security;
+alter table public.files enable row level security;
+alter table public.id_reservations enable row level security;
+alter table public.lit_cache enable row level security;
+revoke all on public.records, public.files, public.id_reservations, public.lit_cache from anon, authenticated;
+
+-- Structure files (ChemDraw, MOL, SDF ...), Word and Excel originals are now allowed; the 20 MB limit stays.
+update storage.buckets set allowed_mime_types = null, file_size_limit = 20971520 where id = 'lab-files';
+

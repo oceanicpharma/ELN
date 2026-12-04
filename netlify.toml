@@ -15,3 +15,9 @@
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
     X-Frame-Options = "SAMEORIGIN"
+
+# Lab file links (/f/<file id>) open through a small page that checks the sign-in first.
+[[redirects]]
+  from = "/f/*"
+  to = "/open.html"
+  status = 200

@@ -4,6 +4,7 @@
  * POST /api {fn, args}    -> runs one server function as the signed-in user
  */
 import { createClient } from '@supabase/supabase-js';
+import { gzipSync } from 'node:zlib';
 import { makeApi, UserError } from '../../lib/core.mjs';
 import { supabaseDb, supabaseFiles } from '../../lib/supabase-adapters.mjs';
 
@@ -14,31 +15,34 @@ const SERVICE_KEY = env('SUPABASE_SERVICE_ROLE_KEY');
 const BUCKET = env('STORAGE_BUCKET', 'lab-files');
 const ALLOWED_DOMAINS = env('ALLOWED_EMAIL_DOMAINS').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
 const ALLOWED_EMAILS = env('ALLOWED_EMAILS').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
-const CALLABLE = new Set(['getState', 'createEntry', 'saveEntry', 'submitEntry', 'signEntry', 'reopenEntry',
-  'createRequest', 'receiveSample', 'saveSample', 'approveSample', 'issueReport', 'uploadFile', 'getImage', 'fileUrl']);
+const CALLABLE = new Set(['getState', 'createEntry', 'saveEntry', 'submitEntry', 'signEntry', 'reopenEntry', 'deleteEntry', 'restoreEntry',
+  'deleteDocs', 'restoreDocs', 'createRequest', 'receiveSample', 'saveSample', 'approveSample', 'issueReport',
+  'prepareUpload', 'fileUrl', 'getStructure', 'getImage', 'getAssetData', 'getStructureFile', 'litSearch', 'putDoc', 'reserveId']);
 
-const json = (status, body) => new Response(JSON.stringify(body), {
-  status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }
-});
+function json(status, body, req) {
+  const text = JSON.stringify(body);
+  const headers = { 'content-type': 'application/json', 'cache-control': 'no-store' };
+  // Large lab states are gzipped so they stay well under the function response limit.
+  if (text.length > 3000000 && /\bgzip\b/.test((req && req.headers.get('accept-encoding')) || '')) {
+    return new Response(gzipSync(text), { status, headers: { ...headers, 'content-encoding': 'gzip' } });
+  }
+  return new Response(text, { status, headers });
+}
+const allowed = (email) => (!ALLOWED_DOMAINS.length && !ALLOWED_EMAILS.length) || ALLOWED_EMAILS.includes(email) || ALLOWED_DOMAINS.includes(email.split('@')[1]);
 
-function allowed(email) {
-  if (!ALLOWED_DOMAINS.length && !ALLOWED_EMAILS.length) return true;
-  return ALLOWED_EMAILS.includes(email) || ALLOWED_DOMAINS.includes(email.split('@')[1]);
+async function fetchJson(url) {
+  const r = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(7000) });
+  if (r.status !== 200) return null;
+  return r.json();
 }
 
 export default async (req) => {
-  if (!SUPABASE_URL || !ANON_KEY || !SERVICE_KEY) {
-    return json(500, { error: 'The app is not set up yet. Add the Supabase settings in Netlify (see README).' });
-  }
+  if (!SUPABASE_URL || !ANON_KEY || !SERVICE_KEY) return json(500, { error: 'The app is not set up yet. Add the Supabase settings in Netlify.' });
   const url = new URL(req.url);
-  if (req.method === 'GET' && url.searchParams.has('config')) {
-    return json(200, { supabaseUrl: SUPABASE_URL, anonKey: ANON_KEY });
-  }
+  if (req.method === 'GET' && url.searchParams.has('config')) return json(200, { supabaseUrl: SUPABASE_URL, anonKey: ANON_KEY });
   if (req.method !== 'POST') return json(405, { error: 'Method not allowed.' });
 
   const sb = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
-
-  // Who is calling? The browser sends its Supabase sign-in token; we verify it with Supabase.
   const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
   if (!token) return json(401, { error: 'Sign in to use this app.' });
   const { data: auth, error: authErr } = await sb.auth.getUser(token);
@@ -52,11 +56,11 @@ export default async (req) => {
   if (!CALLABLE.has(fn)) return json(400, { error: 'Unknown action.' });
 
   const api = makeApi({
-    db: supabaseDb(sb), files: supabaseFiles(sb, BUCKET), user: { email },
-    config: { bucket: BUCKET, enforceIndependentReview: env('ENFORCE_INDEPENDENT_REVIEW') === 'true' }
+    db: supabaseDb(sb), files: supabaseFiles(sb, BUCKET), user: { email }, origin: url.origin, fetchJson,
+    config: { bucket: BUCKET, ENFORCE_INDEPENDENT_REVIEW: env('ENFORCE_INDEPENDENT_REVIEW') === 'true' }
   });
   try {
-    return json(200, { result: await api[fn](...args) });
+    return json(200, { result: await api[fn](...args) }, req);
   } catch (e) {
     if (e instanceof UserError || e instanceof SyntaxError) return json(400, { error: e.message });
     console.error(fn, e);

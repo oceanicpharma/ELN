@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Opening file · Oceanic Lab Workflow</title>
+<style>body{font:15px system-ui,sans-serif;color:#16302F;background:#F3F7F6;display:grid;place-items:center;min-height:90vh;margin:0}
+.box{background:#fff;border:1px solid #CFE1DD;border-radius:10px;padding:24px 28px;max-width:420px}a{color:#176D67}</style></head>
+<body><div class="box"><h2 style="margin:0 0 8px">Oceanic Lab Workflow</h2><p id="msg">Opening the file…</p></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+(async () => {
+  const msg = (t, link) => { document.getElementById('msg').innerHTML = t + (link ? ' <a href="/">Open the lab app</a> to sign in, then try the link again.' : ''); };
+  try {
+    const id = decodeURIComponent(location.pathname.replace(/^\/f\//, '').split('/')[0] || '');
+    if (!/^[\w-]{10,}$/.test(id)) return msg('This file link is not valid.');
+    const c = await (await fetch('/api?config')).json();
+    const sb = supabase.createClient(c.supabaseUrl, c.anonKey, { auth: { persistSession: true, autoRefreshToken: true } });
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) return msg('You are not signed in.', true);
+    const r = await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token }, body: JSON.stringify({ fn: 'fileUrl', args: [id] }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.error) return msg(j.error || 'The file could not be opened.', r.status === 401);
+    location.replace(j.result);
+  } catch (e) { msg('The file could not be opened. Check your connection and try again.'); }
+})();
+</script></body></html>
